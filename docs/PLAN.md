@@ -122,6 +122,32 @@ differs from a fresh game's; a wrong name is refused; native = sandbox) and
 native = sandbox). Each failed with its part taken out. Frontend tests 9/0
 (15 bindings).
 
+## The picture handed out is in no state (2026-12-11, Chimera's turbo states check)
+
+Chimera's Turbo seek runs frames without drawing them
+(`SetRenderingEnabled(0)`) and stores states on the way. The picture handed
+out (`video` in the driver's `g`) and the drawing switch (`render`) were in
+memory a state holds, so a state stored on such a frame held the switch
+turned off and the last picture drawn before the seek, while one stored on
+the same frame played normally held the switch on and that frame's picture.
+The machine was the same, but the states were not the same bytes, and
+TAStudio's state history check reported them as bad. Every frame drawn
+writes the whole picture again from OSMesa's buffer and nothing reads it
+back, so both are now out of `g` and `ECL_INVISIBLE` (`g_video`,
+`g_render`). OSMesa's buffer, which the engine draws into on every frame,
+drawn or not, stays in the state. The picture's size stays in the state and
+is set on every frame, as before. A state at frame 90 of the test movie,
+every frame drawn, went from 9,567,168 to 9,173,952 bytes.
+
+The owner decided that every core's test script runs Chimera's check for
+this (user-decided, 2026-12-10): `engine:turbo-states` in
+`tests/run-frontend.sh` plays the test movie's project and compares the
+states at frames 30, 60 and 90 stored drawn and not drawn (`chimera-run
+--check-turbo-states`, 11 seconds: Mesa's softpipe draws every frame of its
+four runs). Before the change it named `g + 0x250` (the switch) and `g +
+0x18dd80` (the picture); with `g_video` put back into the state, broken on
+purpose, it failed and named `g_video`.
+
 ## Not done
 
 - Other releases of the data (Sonic Origins, iOS, the Android Forever

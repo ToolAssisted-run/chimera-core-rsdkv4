@@ -27,6 +27,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <emulibc.h>
+
 #include "RetroEngine.hpp"
 
 #include <GL/osmesa.h>
@@ -50,7 +52,6 @@ struct Driver
 	uint8_t keys[SDL_NUM_SCANCODES];
 
 	uint64_t frames;
-	int render;
 	int read;
 
 	SDL_AudioCallback audio_cb;
@@ -62,11 +63,19 @@ struct Driver
 	OSMesaContext gl;
 	uint8_t gl_buffer[RSDK_VIDEO_MAX_WIDTH * RSDK_VIDEO_MAX_HEIGHT * 4];
 	int gl_w, gl_h;
-	uint32_t video[RSDK_VIDEO_MAX_WIDTH * RSDK_VIDEO_MAX_HEIGHT];
 	int video_w, video_h;
 };
 
 Driver g;
+
+/* The picture handed out, and the drawing switch, are in no savestate
+ * (ECL_INVISIBLE). A Turbo seek runs frames without drawing them and
+ * stores states on the way; each must be the same bytes as a state stored
+ * after the same frames drawn. Every frame drawn writes the whole picture
+ * again and nothing reads it back, so it is only output. Its size stays
+ * in the state and is set on every frame, drawn or not. */
+ECL_INVISIBLE uint32_t g_video[RSDK_VIDEO_MAX_WIDTH * RSDK_VIDEO_MAX_HEIGHT];
+ECL_INVISIBLE int g_render = 1;
 
 /* the scancode settings.ini maps to each button (rsdk-files.c write_ini):
  * upstream's own defaults */
@@ -110,10 +119,10 @@ extern "C" void rsdkdrv_gl_swap(void)
 	glFinish();
 	g.video_w = g.gl_w;
 	g.video_h = g.gl_h;
-	if (!g.render) return;
+	if (!g_render) return;
 	const uint8_t *src = g.gl_buffer;
 	for (int i = 0; i < g.gl_w * g.gl_h; i++, src += 4)
-		g.video[i] = 0xFF000000u | ((uint32_t)src[0] << 16) | ((uint32_t)src[1] << 8) | src[2];
+		g_video[i] = 0xFF000000u | ((uint32_t)src[0] << 16) | ((uint32_t)src[1] << 8) | src[2];
 }
 
 /* ------------------------------------------------------------ the exports */
@@ -124,7 +133,7 @@ void gamestate_from_game(void);
 
 int rsdkdrv_init(char *err, int errsize)
 {
-	for (int i = 0; i < RSDK_VIDEO_MAX_WIDTH * RSDK_VIDEO_MAX_HEIGHT; i++) g.video[i] = 0xFF000000u;
+	for (int i = 0; i < RSDK_VIDEO_MAX_WIDTH * RSDK_VIDEO_MAX_HEIGHT; i++) g_video[i] = 0xFF000000u;
 	rsdk_settings_read(&g.settings);
 	if (g.settings.screen_width < 320 || g.settings.screen_width > 424)
 	{
@@ -140,7 +149,7 @@ int rsdkdrv_init(char *err, int errsize)
 	g.video_h = RSDK_VIDEO_HEIGHT * g.settings.render_scale;
 	if (!rsdk_files_load(&g.settings, err, errsize)) return 0;
 
-	g.render = 1;
+	g_render = 1;
 	Engine.Init();
 	if (!Engine.running || !Engine.initialised)
 	{
@@ -189,7 +198,7 @@ static void send_dev_menu(void)
 
 void rsdkdrv_frame(int render)
 {
-	g.render = render;
+	g_render = render;
 	g.audio_frames = 0;
 	if (!Engine.running) return;
 	for (int i = 0; i < RSDK_BTN_COUNT; i++) g.keys[k_scancodes[i]] = g.held[i];
@@ -210,7 +219,7 @@ const uint32_t *rsdkdrv_video(int *w, int *h)
 {
 	*w = g.video_w;
 	*h = g.video_h;
-	return g.video;
+	return g_video;
 }
 
 const int16_t *rsdkdrv_audio(int *samples)
