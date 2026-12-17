@@ -93,6 +93,7 @@ $(B)/core.wbx: $(CORE_OBJS) $(RSDK_OBJS) $(CODEC_OBJS) $(SDL_OBJS)
 		-o $@.tmp $^ $(MBUILD)/source/guest/cxxglue.c.o $(MBUILD)/source/guest/emulibc.c.o \
 		$(MESA_G_TARGET) -Wl,--start-group $(MESA_G_LIBS) -Wl,--end-group $(WRAP_FLAGS) \
 		-L$(SR)/lib -lstdc++ -lm -lgcc -lgcc_eh -lc
+	python3 $(MB)/source/guest/wbx-tp-rewrite.py $@.tmp
 	sh $(MB)/source/guest/check-wbx.sh $@.tmp
 	mv $@.tmp $@
 
